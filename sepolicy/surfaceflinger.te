@@ -1,6 +1,5 @@
 allow surfaceflinger sysfs:file rw_file_perms;
 
-# Read from /data/local/tmp
-allow surfaceflinger shell_data_file:dir search;
-allow surfaceflinger shell_data_file:file { open getattr read };
-allow surfaceflinger shell_data_file:lnk_file read;
+# NOTE: the old CM-12 policy also allowed surfaceflinger to read
+# /data/local/tmp (shell_data_file) as a libgsl debug workaround. Android 9
+# enforces neverallow rules against this, so those rules have been removed.

@@ -38,14 +38,14 @@ TARGET_NO_BOOTLOADER := true
 # Architecture
 TARGET_ARCH := arm
 TARGET_ARCH_VARIANT := armv7-a-neon
-TARGET_CPU_VARIANT := scorpion
+TARGET_CPU_VARIANT := cortex-a8
 TARGET_CPU_ABI := armeabi-v7a
 TARGET_CPU_ABI2 := armeabi
 TARGET_CPU_SMP := false
 TARGET_USE_QCOM_BIONIC_OPTIMIZATION := true
 
-# Use dlmalloc instead of jemalloc for mallocs on low-ram targets
-MALLOC_IMPL := dlmalloc
+# Use MALLOC_SVELTE instead of MALLOC_IMPL since the latter is deprecated
+MALLOC_SVELTE := true
 
 # Enable dex-preoptimization to speed up first boot sequence
 ifeq ($(HOST_OS),linux)
@@ -61,9 +61,12 @@ BOARD_USES_LEGACY_MMAP := true
 
 # Kernel
 BOARD_KERNEL_BASE := 0x00400000
-BOARD_KERNEL_PAGESIZE := 2048
+BOARD_KERNEL_PAGESIZE := 4096
 TARGET_KERNEL_SOURCE := kernel/samsung/msm7x30-common
 TARGET_KERNEL_CONFIG := ancora_defconfig
+BOARD_KERNEL_IMAGE_NAME := zImage
+# Compress the recovery ramdisk with LZMA (kernel has CONFIG_RD_LZMA=y)
+LZMA_RAMDISK_TARGETS := recovery
 
 # Wifi related defines
 WIFI_BAND                        := 802_11_ABG
@@ -153,12 +156,15 @@ TARGET_RECOVERY_DEVICE_DIRS += device/samsung/ancora
 TARGET_RECOVERY_PIXEL_FORMAT := "RGBX_8888"
 TARGET_RECOVERY_FSTAB := device/samsung/ancora/rootdir/fstab.qcom
 TARGET_USERIMAGES_USE_EXT4 := true
-TARGET_USERIMAGES_USE_F2FS := true
+# f2fs tools (mkfs/fsck/sload) take ~1.3 MB in the ramdisk; recovery
+# partition is only 7.5 MB and the system/data are ext4.
+TARGET_USERIMAGES_USE_F2FS := false
 COMMON_GLOBAL_CFLAGS += -DNO_SECURE_DISCARD
 
 # TWRP recovery
 DEVICE_RESOLUTION := 480x800
 TW_TARGET_USES_QCOM_BSP := true
+TW_NEW_ION_HEAP := true
 TW_SCREEN_BLANK_ON_BOOT := true
 TW_BRIGHTNESS_PATH := /sys/devices/platform/msm_fb.196609/leds/lcd-backlight/brightness
 TW_MAX_BRIGHTNESS := 255
@@ -170,7 +176,35 @@ TW_EXTERNAL_STORAGE_MOUNT_POINT := "external_sd"
 TW_NO_REBOOT_BOOTLOADER := true
 TW_HAS_DOWNLOAD_MODE := true
 TW_USE_MODEL_HARDWARE_ID_FOR_DEVICE_ID := true
-TW_INCLUDE_FB2PNG := true
+
+# Trim features to fit the 7.5 MB recovery partition
+TW_EXCLUDE_PYTHON := true
+TW_EXCLUDE_BASH := true
+TW_EXCLUDE_NANO := true
+TW_EXCLUDE_TZDATA := true
+TW_EXCLUDE_MTP := true
+TW_NO_EXFAT := true
+TW_NO_UBSAN := true
+# The HIDL/vintf relink libraries are not referenced by anything in this
+# device's ramdisk (checked with readelf NEEDED closure); drop them to save
+# ~350 KB of compressed ramdisk.
+TW_NO_HIDL_RELINK := true
+
+# Strip the ramdisk ELFs (including the .gnu_debugdata sections left behind
+# by the build system's mini-debug-info strip) and purge files of disabled
+# features so recovery.img fits.
+BOARD_RECOVERY_IMAGE_PREPARE = \
+    $(hide) TW_EXCLUDE_PYTHON=$(TW_EXCLUDE_PYTHON) \
+    TW_EXCLUDE_BASH=$(TW_EXCLUDE_BASH) \
+    TW_EXCLUDE_NANO=$(TW_EXCLUDE_NANO) \
+    TW_EXCLUDE_TZDATA=$(TW_EXCLUDE_TZDATA) \
+    TW_EXCLUDE_MTP=$(TW_EXCLUDE_MTP) \
+    TW_NO_EXFAT=$(TW_NO_EXFAT) \
+    TW_INCLUDE_FB2PNG=$(TW_INCLUDE_FB2PNG) \
+    TW_NO_UBSAN=$(TW_NO_UBSAN) \
+    TW_NO_HIDL_RELINK=$(TW_NO_HIDL_RELINK) \
+    TARGET_USERIMAGES_USE_F2FS=$(TARGET_USERIMAGES_USE_F2FS) \
+    bash $(TOPDIR)device/samsung/ancora/trim_ramdisk.sh $(TARGET_RECOVERY_ROOT_OUT)
 
 # Charger
 BOARD_CHARGER_DISABLE_INIT_BLANK := true
@@ -178,35 +212,12 @@ BOARD_CHARGER_ENABLE_SUSPEND := true
 BOARD_CHARGER_SHOW_PERCENTAGE := true
 
 # SELinux
+# Device sepolicy ported from the CM-12.0 tree (TeamHackDroid base) to
+# Android 9. BOARD_SEPOLICY_UNION is a no-op in Android 9; every file found
+# in BOARD_SEPOLICY_DIRS is implicitly unioned.
 BOARD_SEPOLICY_DIRS += \
     device/samsung/ancora/sepolicy
 
-BOARD_SEPOLICY_UNION += \
-    file_contexts \
-    genfs_contexts \
-    property_contexts \
-    bridge.te \
-    camera.te \
-    device.te \
-    dhcp.te \
-    domain.te \
-    file.te \
-    healthd.te \
-    init.te \
-    kernel.te \
-    mac_update.te \
-    mediaserver.te \
-    netd.te \
-    platform_app.te \
-    property.te \
-    rild.te \
-    rmt.te \
-    su.te \
-    surfaceflinger.te \
-    system_app.te \
-    system_server.te \
-    tee.te \
-    ueventd.te \
-    untrusted_app.te \
-    vold.te \
-    wpa_supplicant.te
+# The msm7x30 kernel (3.4) can only load SELinux policy versions up to 26,
+# which predate ioctl xperm rules, so the recovery policy is built for v26.
+RECOVERY_POLICYVERS := 26

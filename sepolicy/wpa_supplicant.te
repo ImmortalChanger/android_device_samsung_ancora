@@ -1,3 +1,6 @@
+# wpa_supplicant domain (legacy daemon, not the Treble HAL)
+type wpa, domain;
+
 allow wpa init:unix_dgram_socket { read write };
 
 # logwrapper used with wpa_supplicant
